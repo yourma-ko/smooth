@@ -23,7 +23,7 @@ pub fn draw(ui: &mut Ui, step: u8) {
             a.cut_top(62.0);
             ui.text(&tr("This is {}").replace("{}", smooth_core::APP), a.cut_top(36.0), 26.0, 600, c.text);
             a.cut_top(6.0);
-            let h = ui.para(tr("A floating bar instead of the taskbar, and one pill in the middle that turns into whatever you need: music, search, notes, a timer."), a, 14.0, c.dim);
+            let h = ui.para(tr("One bar with sections instead of the taskbar. The clock opens music, notes, a timer and your day."), a, 14.0, c.dim);
             a.cut_top(h + 20.0);
             for (gl, t) in [
                 (g::KEYBOARD, tr("The Windows key opens Start and search")),
@@ -73,7 +73,7 @@ pub fn draw(ui: &mut Ui, step: u8) {
                 let q = r.inset(pad, 0.0);
                 ui.text(t, rect(q.x, q.y + 7.0, q.w - 60.0, 20.0), 13.5, 600, c.text);
                 ui.text(s, rect(q.x, q.y + 27.0, q.w - 60.0, 18.0), 12.0, 400, c.dim);
-                ui.toggle(r, pad, 16.0, on, t, act);
+                ui.toggle(r, pad, 8.0, on, t, act);
             }
             ui.button(foot.cut_right(110.0).inset(6.0, 0.0), None, tr("Back"), Kind::Quiet, Act::Open(What::Welcome(1)));
             ui.button(next, None, tr("Start"), Kind::Primary, Act::Close);

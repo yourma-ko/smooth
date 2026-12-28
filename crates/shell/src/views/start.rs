@@ -71,7 +71,7 @@ pub fn draw(ui: &mut Ui) {
     let initial: String = name.chars().next().unwrap_or('S').to_uppercase().collect();
     ui.center(&initial, pic, 13.5, 600, c.on_accent);
     ui.text(name, rect(pic.right() + 10.0, me.y, me.w - 40.0, me.h), 13.0, 600, c.text);
-    ui.spot(me.inset(-4.0, 1.0), tr("Account settings"), 16.0, Act::Url("ms-settings:yourinfo".into()));
+    ui.spot(me.inset(-4.0, 1.0), tr("Account settings"), 5.0, Act::Url("ms-settings:yourinfo".into()));
     for (gl, l, act) in [
         // Behind a menu, so that no single click turns the computer off.
         (g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power))),
@@ -93,7 +93,7 @@ fn recent(st: &State) -> usize {
 fn tile(ui: &mut Ui, r: Rect, id: &str) {
     let name = ui.st.app_name(id);
     let q = r.inset(4.0, 3.0);
-    ui.spot(q, &name, 16.0, Act::Launch(id.into())).alt = Act::Open(What::Menu(Menu::StartApp(id.into())));
+    ui.spot(q, &name, 6.0, Act::Launch(id.into())).alt = Act::Open(What::Menu(Menu::StartApp(id.into())));
     let key = ui.st.cfg.bar.icons.get(id).map_or(id, |s| s.as_str());
     ui.picture(&IconRef::App(key.into()), rect(q.cx() - 20.0, q.y + 12.0, 40.0, 40.0));
     ui.center(&name, rect(q.x + 5.0, q.bottom() - 28.0, q.w - 10.0, 20.0), 12.0, 400, ui.c.text);
@@ -117,7 +117,7 @@ pub fn body(ui: &mut Ui) {
         for row in st.recent[..recent(st)].chunks(2) {
             for ((name, path), mut r) in row.iter().zip(a.cut_top(48.0).columns(2, 6.0)) {
                 r = r.inset(2.0, 2.0);
-                ui.spot(r, name, 12.0, Act::Url(path.clone())).alt = Act::Open(What::Menu(Menu::File(path.clone())));
+                ui.spot(r, name, 5.0, Act::Url(path.clone())).alt = Act::Open(What::Menu(Menu::File(path.clone())));
                 r.cut_left(8.0);
                 ui.picture(&IconRef::File(path.clone()), r.cut_left(28.0).center(26.0, 26.0));
                 r.cut_left(10.0);
@@ -159,9 +159,9 @@ fn results(ui: &mut Ui, mut a: Rect) {
         let r = a.cut_top(ROW);
         let q = r.inset(0.0, 1.5);
         if i == st.selected {
-            ui.out.ring = Some((q, 13.0));
+            ui.out.ring = Some((q, 5.0));
         }
-        let s = ui.spot(q, &format!("{}. {}", h.title, h.kind), 13.0, Act::Result(i));
+        let s = ui.spot(q, &format!("{}. {}", h.title, h.kind), 5.0, Act::Result(i));
         s.role = Role::Radio(i == st.selected);
         s.alt = match (&h.act, &h.icon) {
             (Act::Launch(id), _) => Act::Open(What::Menu(Menu::StartApp(id.clone()))),
@@ -202,7 +202,7 @@ fn results(ui: &mut Ui, mut a: Rect) {
         side.cut_top(2.0);
         let mut r = side.cut_top(32.0);
         let bad = *gl == g::DELETE;
-        ui.spot(r, l, 10.0, act.clone());
+        ui.spot(r, l, 5.0, act.clone());
         r.cut_left(10.0);
         ui.p.icon(*gl, r.cut_left(18.0), 14.0, if bad { c.bad } else { c.dim });
         r.cut_left(10.0);

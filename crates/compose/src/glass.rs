@@ -45,7 +45,7 @@ pub struct GlassStyle {
 
 impl GlassStyle {
     pub fn new(gfx: &Rc<Gfx>, backdrop: Backdrop, scale: f32, strength: f32) -> Result<GlassStyle> {
-        let (reach, corner) = ((34.0 * scale).round(), (22.0 * scale).round());
+        let (reach, corner) = ((34.0 * scale).round(), (9.0 * scale).round());
         let inset = reach + corner;
         let n = (inset * 2.0) as u32 + 2;
         let px = shadow_pixels(n, reach, corner, strength);
@@ -193,6 +193,10 @@ impl Glass {
         self.backdrop.Parent()?.Children()?.InsertAbove(&v, &self.backdrop)?;
         self.frost.replace(Some(v));
         Ok(())
+    }
+    /// Without a shadow, for glass that lies along the edge of the screen.
+    pub fn flat(&self) -> Result<()> {
+        self.shadow.SetIsVisible(false)
     }
     /// A formula in which `g` is the shape.
     fn expr(&self, e: &HSTRING) -> Result<ExpressionAnimation> {

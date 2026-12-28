@@ -61,9 +61,9 @@ pub fn draw(ui: &mut Ui) {
         let r = rect(left + x * w, a.y + y * h, w, h).inset(4.0, 4.0);
         let on = i == st.selected;
         if on {
-            ui.out.ring = Some((r, 16.0));
+            ui.out.ring = Some((r, 5.0));
         }
-        let s = ui.spot(r, &win.title, 16.0, Act::Window(*hwnd));
+        let s = ui.spot(r, &win.title, 8.0, Act::Window(*hwnd));
         s.role = Role::Radio(on);
         s.glow = None;
         let mut t = rect(r.x + 10.0, r.y + 5.0, r.w - 14.0, 22.0);
@@ -74,7 +74,7 @@ pub fn draw(ui: &mut Ui) {
         }
         ui.text(&win.title, t, 12.0, if on { 600 } else { 400 }, if on { c.text } else { c.dim });
         let shot = rect(r.x + 7.0, r.y + 30.0, r.w - 14.0, r.h - 37.0);
-        ui.p.fill(shot, 11.0, c.card);
+        ui.p.fill(shot, 6.0, c.card);
         if win.minimized {
             // The window manager keeps the last picture of it, which covers this. One that was never open has none.
             ui.picture(&IconRef::App(id), shot.center(48.0, 48.0));

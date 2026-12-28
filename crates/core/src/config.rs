@@ -30,11 +30,11 @@ choice!(
     Number { Fullest, Session, Week }
 );
 choice!(
-    /// What the numbers and rings of the AI limits stand for.
+    /// What the numbers and bars of the AI limits stand for.
     Count { Left, Used }
 );
 choice!(
-    /// How much of the AI limits the bar shows: only rings, one inside the other, or also words.
+    /// How much of the AI limits the bar shows: only small bars, or also words. They used to be rings, and in the file they still are.
     Detail { Rings, Numbers, Names }
 );
 choice!(
@@ -123,7 +123,8 @@ impl Island {
         Island::Tray,
         Island::ShowDesktop,
     ];
-    /// The pill and the apps are the bar itself; the rest can be switched off.
+    /// The apps and the clock are the bar itself, and the pill is only there while it has something to say. The rest
+    /// can be switched off.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status)
     }
@@ -153,6 +154,8 @@ pub struct General {
     pub size: Size,
     pub replace_taskbar: bool,
     pub win_key: bool,
+    /// The Windows key does nothing, for games.
+    pub win_off: bool,
     pub alt_tab: bool,
     pub media_keys: bool,
     /// Win+V opens our list of copied things.
@@ -188,14 +191,11 @@ pub struct Bar {
     pub all_screens: bool,
     /// Only with a bar on every screen.
     pub apps_on: AppsOn,
-    /// Open panels beside the bar without moving its islands.
-    pub floating_panels: bool,
     pub hide: Hide,
     /// Only while the bar never hides.
     pub reserve_space: bool,
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
-    pub magnify: bool,
     pub middle_click_closes: bool,
     pub labels: bool,
     pub disk: DiskShows,
@@ -310,13 +310,14 @@ impl Default for General {
             size: Size::Normal,
             replace_taskbar: true,
             win_key: true,
+            win_off: false,
             alt_tab: true,
             media_keys: true,
             clips_key: true,
             clock: Clock::Auto,
             week_starts_monday: true,
             welcomed: false,
-            updates: true,
+            updates: false,
         }
     }
 }
@@ -340,14 +341,12 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            order: vec![Disk, Memory, Cpu, Apps, Ai, Status],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
-            floating_panels: false,
             hide: Hide::Never,
             reserve_space: true,
             icon_size: 26.0,
-            magnify: true,
             middle_click_closes: false,
             labels: true,
             disk: DiskShows::Free,
@@ -450,7 +449,14 @@ impl Config {
         }
         let mut seen = std::collections::HashSet::new();
         self.bar.order.retain(|i| seen.insert(*i));
-        for (must, at) in [(Island::Pill, self.bar.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX)] {
+        // The pill used to have a place in the row. A file from then that was never rearranged gets the row of today.
+        if let Some(at) = self.bar.order.iter().position(|i| *i == Island::Pill) {
+            self.bar.order.remove(at);
+            if self.bar.order == [Island::Disk, Island::Memory, Island::Cpu, Island::Status, Island::Apps, Island::Ai] {
+                self.bar.order = Bar::default().order;
+            }
+        }
+        for (must, at) in [(Island::Apps, self.bar.order.len() / 2), (Island::Status, usize::MAX)] {
             if !self.bar.order.contains(&must) {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
@@ -482,12 +488,12 @@ mod tests {
     use super::*;
     #[test]
     fn middle_click_keeps_the_old_default_and_remembers_the_choice() {
-        let mut c = Config::parse("[bar]\nmagnify = false");
+        let mut c = Config::parse("[bar]\nlabels = false");
         assert!(!c.bar.middle_click_closes);
         c.bar.middle_click_closes = true;
         let saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
         assert!(saved.bar.middle_click_closes);
-        assert!(!saved.bar.magnify);
+        assert!(!saved.bar.labels);
     }
 
     #[test]
@@ -496,8 +502,6 @@ mod tests {
         c.bar.icons.insert("app".into(), "C:\\x.png".into());
         c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4 });
         c.bar.pins = Some(vec!["a".into()]);
-        assert!(!Config::parse("[bar]\nall_screens = false").bar.floating_panels);
-        c.bar.floating_panels = true;
         assert!(!c.bar.order.contains(&Island::ShowDesktop));
         c.bar.order.push(Island::ShowDesktop);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
@@ -521,6 +525,16 @@ mod tests {
         assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
     }
     #[test]
+    fn a_row_with_the_pill_in_it_becomes_one_without() {
+        use Island::*;
+        let order = |s: &str| Config::parse(&format!("[bar]\nmagnify = true\nfloating_panels = false\norder = [{s}]")).bar.order;
+        let old = r#""disk", "memory", "cpu", "status", "pill", "apps", "ai""#;
+        assert_eq!(order(old), Bar::default().order);
+        // What somebody has arranged stays that way.
+        assert_eq!(order(r#""status", "pill", "apps", "cpu""#), [Status, Apps, Cpu]);
+        assert_eq!(order(r#""disk", "memory", "cpu", "status", "apps", "ai""#), [Disk, Memory, Cpu, Status, Apps, Ai]);
+    }
+    #[test]
     fn languages_round_trip() {
         for lang in ["auto", "en", "pl", "ru"] {
             let c = Config::parse(&format!("[general]\nlanguage = \"{lang}\"\n"));
@@ -533,7 +547,7 @@ mod tests {
     fn one_bad_value_costs_one_value() {
         let c = Config::parse("[look]\ntint = \"lots\"\nglass = \"solid\"\n[general]\nname = \"Ola\"\nsize = \"gigantic\"\n[bar]\norder = [\"cpu\", \"cpu\"]\n");
         assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, 0.62, "Ola", Size::Normal));
-        for must in [Island::Pill, Island::Apps, Island::Status] {
+        for must in [Island::Apps, Island::Status] {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
         }
         assert_eq!(Config::parse("not toml ["), Config::default());

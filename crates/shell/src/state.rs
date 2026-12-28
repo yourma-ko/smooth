@@ -172,6 +172,7 @@ pub enum Act {
     EndProcess(u32),
     Window(isize),
     ShowDesktop,
+    NextLanguage,
     CloseWindow(isize),
     Media(os::media::Cmd),
     Timer(i64),
@@ -344,6 +345,12 @@ pub enum Pill {
     Next(i64, String),
     Idle,
 }
+impl Pill {
+    /// Something for a moment, that comes out by itself. The rest is in the home panel for whoever wants to see it.
+    pub fn passing(&self) -> bool {
+        matches!(self, Pill::Volume | Pill::Toast | Pill::Shot | Pill::Code)
+    }
+}
 
 pub struct State {
     pub cfg: Config,
@@ -351,6 +358,8 @@ pub struct State {
     pub pal: Palette,
     /// Taken from the wallpaper.
     pub accent: Color,
+    /// The language of the keyboard, if there is more than one.
+    pub typing: Option<(String, String)>,
     /// Local time in seconds.
     pub now: i64,
     pub user: String,
@@ -445,6 +454,7 @@ impl State {
             cfg,
             look,
             accent,
+            typing: None,
             now,
             user: String::new(),
             apps: vec![],

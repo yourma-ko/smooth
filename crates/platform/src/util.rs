@@ -167,6 +167,33 @@ pub fn typed_languages() -> Vec<String> {
     let n = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayoutList(Some(&mut all)) };
     all.iter().take(n.max(0) as usize).map(|k| language_name(k.0 as usize as u16)).collect()
 }
+/// The language of the keyboard in the window in front: two letters, and its name in words. `None` when there is
+/// nothing to switch between.
+pub fn typing() -> Option<(String, String)> {
+    use windows::Win32::Globalization::*;
+    unsafe {
+        if GetKeyboardLayoutList(None) < 2 {
+            return None;
+        }
+        // In apps from the store the keyboard is with another thread than the frame of the window.
+        let thread = GetWindowThreadProcessId(GetForegroundWindow(), None);
+        let mut gui = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        let focus = GetGUIThreadInfo(thread, &mut gui).is_ok().then(|| GetWindowThreadProcessId(gui.hwndFocus, None)).filter(|t| *t != 0);
+        let name = language_name(GetKeyboardLayout(focus.unwrap_or(thread)).0 as usize as u16);
+        let code = name.split('-').next().filter(|c| !c.is_empty())?.to_uppercase();
+        let mut words = [0u16; 128];
+        GetLocaleInfoEx(&HSTRING::from(&name), LOCALE_SLOCALIZEDLANGUAGENAME, Some(&mut words));
+        Some((code, text(&words)))
+    }
+}
+/// A date the way Windows writes it in its corner.
+pub fn short_date(y: i32, m: u8, d: u8) -> String {
+    use windows::Win32::Globalization::*;
+    let day = SYSTEMTIME { wYear: y as u16, wMonth: m as u16, wDay: d as u16, ..Default::default() };
+    let mut out = [0u16; 64];
+    unsafe { GetDateFormatEx(None, DATE_SHORTDATE, Some(&day), None, Some(&mut out), None) };
+    text(&out)
+}
 pub fn system_look() -> SystemLook {
     const P: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
     unsafe {

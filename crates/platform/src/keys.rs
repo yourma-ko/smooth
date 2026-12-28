@@ -33,6 +33,8 @@ pub enum Key {
     VolumeUp,
     VolumeDown,
     Mute,
+    /// Keys that may have changed the language of the keyboard were let go.
+    Language,
     /// A shortcut that belongs to Windows, but Windows did not get to see it. With Shift?
     Native(u16, bool),
 }
@@ -40,6 +42,8 @@ pub enum Key {
 /// Handle standalone Win while leaving Win combinations to Windows.
 pub static WIN_ONLY: AtomicBool = AtomicBool::new(false);
 pub static WIN: AtomicBool = AtomicBool::new(false);
+/// The Windows key does nothing at all, so that it cannot get in the way of a game.
+pub static WIN_OFF: AtomicBool = AtomicBool::new(false);
 pub static ALT_TAB: AtomicBool = AtomicBool::new(false);
 pub static VOLUME: AtomicBool = AtomicBool::new(false);
 pub static CLIPS: AtomicBool = AtomicBool::new(false);
@@ -108,6 +112,8 @@ struct Verdict {
     key: Option<Key>,
 }
 struct On {
+    /// Nobody gets to see the Windows key.
+    win_off: bool,
     win_only: bool,
     win: bool,
     alt_tab: bool,
@@ -169,6 +175,10 @@ impl Machine {
     fn step(&mut self, vk: u16, down: bool, on: &On, now: u32, injected: bool) -> Verdict {
         let i = vk as usize & 255;
         if matches!(VIRTUAL_KEY(vk), VK_LWIN | VK_RWIN) {
+            if on.win_off && (down && !self.down[i] || self.eaten[i] && !self.win) {
+                self.eaten[i] = down;
+                return Verdict { swallow: true, ..Default::default() };
+            }
             // Whoever keeps Win back for a moment sends it again while the finger is still on it. Without a finger on it,
             // it is a press like any other: from a remote desktop, or the button of a mouse.
             if injected && (self.win && self.by_hand || !down && !self.down[i]) {
@@ -333,6 +343,12 @@ pub fn paste() {
         SendInput(&[press(VK_CONTROL, false), press(VK_V, false), press(VK_V, true), press(VK_CONTROL, true)], size_of::<INPUT>() as i32);
     }
 }
+/// Press Win+Space for the user: the next language of the keyboard, the way Windows does it.
+pub fn next_language() {
+    unsafe {
+        SendInput(&[press(VK_LWIN, false), press(VK_SPACE, false), press(VK_SPACE, true), press(VK_LWIN, true)], size_of::<INPUT>() as i32);
+    }
+}
 /// Is something held down that would turn Ctrl+V into something else, or Enter, which would repeat?
 pub fn busy() -> bool {
     [VK_LWIN, VK_RWIN, VK_SHIFT, VK_CONTROL, VK_MENU, VK_RETURN, VK_V].iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0)
@@ -346,6 +362,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                 let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
                 let injected = k.flags.contains(LLKHF_INJECTED);
                 let on = On {
+                    win_off: WIN_OFF.load(Relaxed),
                     win_only: WIN_ONLY.load(Relaxed),
                     win: WIN.load(Relaxed),
                     alt_tab: ALT_TAB.load(Relaxed),
@@ -373,6 +390,16 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     let v = m.step(k.vkCode as u16, down, &on, k.time, injected);
                     if v.key == Some(Key::Native(VK_S.0, true)) {
                         SNIP.store(GetTickCount64(), Relaxed);
+                    }
+                    if !down && !v.swallow {
+                        // Win+Space, Alt+Shift, Ctrl+Shift: whichever is let go of first. This key still counts as held here.
+                        let with = [VK_LWIN, VK_RWIN, VK_MENU, VK_SHIFT, VK_CONTROL].iter().filter(|m| held(**m)).count();
+                        let least = if VIRTUAL_KEY(k.vkCode as u16) == VK_SPACE { 1 } else { 2 };
+                        if with >= least && matches!(VIRTUAL_KEY(k.vkCode as u16), VK_SPACE | VK_LWIN | VK_RWIN | VK_LMENU | VK_RMENU | VK_LSHIFT | VK_RSHIFT | VK_LCONTROL | VK_RCONTROL) {
+                            if let Some(p) = post.as_ref() {
+                                p(Key::Language);
+                            }
+                        }
                     }
                     if let (Some(key), Some(p)) = (v.key, post.as_ref()) {
                         // Before the shell gets to it, so the next key already goes to the switcher.
@@ -436,7 +463,7 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: On = On { win_only: false, win: true, alt_tab: true, volume: true, clips: true, notes: true, switching: false, deaf: false };
+    const ALL: On = On { win_off: false, win_only: false, win: true, alt_tab: true, volume: true, clips: true, notes: true, switching: false, deaf: false };
     fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
         keys.iter().map(|k| m.step(k.0, k.1, on, 0, false)).collect()
     }
@@ -451,6 +478,24 @@ mod tests {
         assert!(v.iter().all(|v| !v.swallow));
     }
     #[test]
+    fn a_windows_key_that_is_off_reaches_nobody() {
+        let off = On { win_off: true, ..ALL };
+        let mut m = Machine::default();
+        for win in [LWIN, VK_RWIN.0] {
+            let v = run(&mut m, &off, &[(win, true), (win, true), (win, false)]);
+            assert!(v.iter().all(|v| *v == Verdict { swallow: true, mask: false, key: None }), "{v:?}");
+        }
+        // The other keys go on as if it was not there.
+        let v = run(&mut m, &off, &[(LWIN, true), (0x45, true), (0x45, false), (LWIN, false)]);
+        assert_eq!(v.iter().map(|v| v.swallow).collect::<Vec<_>>(), [true, false, false, true]);
+        // Switched while it is held: the release follows the press.
+        run(&mut m, &off, &[(LWIN, true)]);
+        assert_eq!(run(&mut m, &ALL, &[(LWIN, false)])[0], Verdict { swallow: true, mask: false, key: None });
+        run(&mut m, &ALL, &[(LWIN, true)]);
+        assert!(!run(&mut m, &off, &[(LWIN, false)])[0].swallow);
+        assert_eq!(run(&mut m, &ALL, &[(LWIN, true), (LWIN, false)])[1].key, Some(Key::Win));
+    }
+    #[test]
     fn windows_shortcuts_stay_with_windows() {
         // Win+E, Win+Shift+S
         for keys in [&[(LWIN, true), (0x45, true), (0x45, false), (LWIN, false)][..], &[(LWIN, true), (VK_LSHIFT.0, true), (0x53, true), (0x53, false), (VK_LSHIFT.0, false), (LWIN, false)]] {
@@ -459,7 +504,7 @@ mod tests {
     }
     #[test]
     fn game_mode_keeps_win_combinations_native() {
-        let on = On { win_only: true, win: false, alt_tab: false, volume: false, clips: false, notes: false, switching: false, deaf: false };
+        let on = On { win_off: false, win_only: true, win: false, alt_tab: false, volume: false, clips: false, notes: false, switching: false, deaf: false };
         for win in [LWIN, VK_RWIN.0] {
             let press = [(win, true), (win, false)];
             assert_eq!(run(&mut Machine::default(), &on, &press)[1], Verdict { swallow: false, mask: true, key: Some(Key::Win) });
@@ -508,7 +553,7 @@ mod tests {
     #[test]
     fn game_switcher_works_with_or_without_start() {
         for win_only in [false, true] {
-            let on = On { win_only, win: false, alt_tab: true, volume: false, clips: false, notes: false, switching: false, deaf: false };
+            let on = On { win_off: false, win_only, win: false, alt_tab: true, volume: false, clips: false, notes: false, switching: false, deaf: false };
             let mut m = Machine::default();
             let start = run(&mut m, &on, &[(ALT, true), (TAB, true)]);
             assert_eq!(start[1], Verdict { swallow: true, mask: false, key: Some(Key::Switch(false)) });
